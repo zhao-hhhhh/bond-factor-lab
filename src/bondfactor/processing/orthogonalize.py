@@ -78,13 +78,17 @@ def gram_schmidt(
     for column in order:
         vector = values[:, column].copy()
         for previous in basis:
-            vector -= (vector @ previous) * previous
+            # Divide by the basis norm squared so the projection stays correct
+            # whether or not earlier residuals were normalized.
+            denominator = float(previous @ previous)
+            if denominator > 0:
+                vector -= (vector @ previous) / denominator * previous
         if normalize:
             norm = np.linalg.norm(vector)
             if norm > 1e-12:
                 vector = vector / norm
         result[:, column] = vector
-        basis.append(vector)
+        basis.append(vector.copy())
 
     if columns is None:
         columns = [f"f{i}" for i in range(k)]

@@ -164,3 +164,37 @@ def signal_decay(
             }
         )
     return pd.DataFrame(rows)
+
+
+def information_half_life(decay: pd.DataFrame, *, column: str = "ic") -> float:
+    """First horizon *after the peak* at which ``|IC|`` falls to half its peak.
+
+    Returns ``inf`` when the signal does not decay inside the tested horizons and
+    NaN when the decay table is empty. Using the post-peak segment matters:
+    a noise-level IC at 1 day would otherwise be mis-read as an instant decay.
+    """
+
+    if decay is None or decay.empty or column not in decay.columns:
+        return float("nan")
+    values = decay[["horizon", column]].dropna().sort_values("horizon")
+    if values.empty:
+        return float("nan")
+    absolute = values[column].abs()
+    peak = float(absolute.max())
+    if peak == 0:
+        return float("nan")
+    peak_horizon = float(values.loc[absolute.idxmax(), "horizon"])
+    after = values[values["horizon"] > peak_horizon]
+    below = after[after[column].abs() <= peak / 2.0]
+    return float(below["horizon"].iloc[0]) if not below.empty else float("inf")
+
+
+def peak_decay_horizon(decay: pd.DataFrame, *, column: str = "ic") -> float:
+    """Horizon with the largest absolute IC."""
+
+    if decay is None or decay.empty or column not in decay.columns:
+        return float("nan")
+    values = decay[["horizon", column]].dropna()
+    if values.empty:
+        return float("nan")
+    return float(values.loc[values[column].abs().idxmax(), "horizon"])
