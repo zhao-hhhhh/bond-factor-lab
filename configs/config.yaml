@@ -1,0 +1,33 @@
+# bond-factor-lab 默认配置
+dates:
+  start: "2024-01-01"
+  end: null                      # null = 今天
+  periods_per_year: 252
+
+data:
+  curve_name: "国债"
+  funding_lag_days: 0
+  max_valuation_ffill_days: 5
+
+universe:
+  min_amount_20d: 1.0e7          # 20 日均成交额下限（元）
+  min_remaining_years: 0.5
+  max_rating_gap: null
+
+factors:
+  horizons: [1, 5, 20, 60]
+  quantiles: 5
+  min_assets: 10
+  winsorize_mad: 5.0
+  neutralize:
+    exposures: ["mod_duration", "log_outstanding"]
+    groups: ["bond_type", "rating"]
+
+backtest:
+  execution_lag: 1                # T+1
+  cost_bp_cash: 10.0
+  cost_bp_futures: 1.0
+  periods_per_year: 252
+
+report:
+  benchmark: "中债综合指数"

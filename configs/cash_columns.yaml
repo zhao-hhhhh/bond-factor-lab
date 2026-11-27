@@ -1,0 +1,29 @@
+# 现券日度数据列映射示例：左侧是项目标准字段，右侧是用户文件里的列名。
+# 未列出的标准字段会尝试内置别名（见 src/bondfactor/data/cashbond.py）。
+cash_bond_columns:
+  date: "估值日期"
+  bond_code: "债券代码"
+  ytm: "中债估值收益率"
+  clean_price: "净价"
+  dirty_price: "全价"
+  accrued_interest: "应计利息"
+  mod_duration: "修正久期"
+  convexity: "凸性"
+  volume: "成交量"
+  amount: "成交额"
+  bond_name: "债券简称"
+  bond_type: "债券类型"
+  rating: "评级"
+
+# 静态表列映射（如与日度文件分开提供）
+cash_bond_static_columns:
+  bond_code: "债券代码"
+  bond_name: "债券简称"
+  bond_type: "债券类型"
+  issuer: "发行人"
+  rating: "评级"
+  coupon_rate: "票面利率"
+  coupon_frequency: "付息频率"
+  issue_date: "发行日"
+  maturity_date: "到期日"
+  outstanding_amount: "债券余额"

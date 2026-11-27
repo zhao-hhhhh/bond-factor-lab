@@ -1,0 +1,43 @@
+bond-factor-lab
+Copyright (c) 2026 bond-factor-lab contributors
+Licensed under the MIT License (see LICENSE).
+
+This project builds on the following upstream projects and ideas. Portions of
+code may be adapted from them; their copyright notices are reproduced below.
+
+------------------------------------------------------------------------------
+ml4t-diagnostic  (https://github.com/ml4t/diagnostic)
+License: MIT
+Copyright (c) 2025 Stefan Jansen
+Used as a dependency for signal diagnostics, IC/quantile analysis, and
+statistical validation. See the upstream LICENSE for the full text.
+
+------------------------------------------------------------------------------
+china-multi-asset-quant  (https://github.com/DRiaton/china-multi-asset-quant)
+License: MIT
+Copyright (c) 2026 DRiaton
+Carry / roll-down and constant-tenor theoretical return concepts adapted for
+the Chinese bond market. See the upstream LICENSE for the full text.
+
+------------------------------------------------------------------------------
+nelson_siegel_svensson  (https://github.com/luphord/nelson_siegel_svensson)
+License: MIT
+Copyright (c) 2019, luphord
+Nelson-Siegel / Nelson-Siegel-Svensson curve classes and OLS calibration are
+ported/adapted. See the upstream LICENSE for the full text.
+
+------------------------------------------------------------------------------
+alphalens-reloaded  (https://github.com/stefan-jansen/alphalens-reloaded)
+License: Apache-2.0
+Reference for factor evaluation methodology; not a default dependency.
+
+------------------------------------------------------------------------------
+whosquant/security-research  (https://github.com/whosquant/security-research)
+No license. Methodology inspiration only (bond multi-factor research,
+factor orthogonality). No code or data is copied from this repository.
+
+------------------------------------------------------------------------------
+akshare  (https://github.com/akfamily/akshare)
+License: MIT
+Data acquisition for China treasury futures, ChinaBond curves, repo rates,
+Shibor, and bond indices.

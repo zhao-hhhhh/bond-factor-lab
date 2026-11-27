@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+
+# Data: never commit raw or cached market data
+data/cache/
+data/raw/
+data/processed/
+*.parquet
+*.xlsx
+*.xls
+
+# Keep bundled synthetic samples
+!data/sample/*.csv
+!src/bondfactor/data/sample/*.csv
+
+# Logs
+*.log
