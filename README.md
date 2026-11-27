@@ -5,10 +5,10 @@
 中国债券多因子研究平台：利率债、信用债与国债期货。
 
 > 当前状态：**M0 数据层 + M1 债券/合约工具 + 宏观/期货因子** 已完成。
-> 已接入曲线、carry/roll、动量、流动性、宏观基本面、期货展期/持仓等 29 个因子；
+> 已接入曲线、carry/roll、动量、流动性、宏观基本面、期货展期/持仓等 33 个因子；
 > 现券截面因子（基差/IRR/CTD、估值偏离、信用利差）等现券数据到位后接入。
 >
-> 设计文档 [docs/DESIGN.md](docs/DESIGN.md) · 数据字段 [docs/DATA_SCHEMA.md](docs/DATA_SCHEMA.md) · 因子清单 [docs/FACTORS.md](docs/FACTORS.md)
+> 设计文档 [docs/DESIGN.md](docs/DESIGN.md) · 数据字段 [docs/DATA_SCHEMA.md](docs/DATA_SCHEMA.md) · 因子清单 [docs/FACTORS.md](docs/FACTORS.md) · 复盘 [docs/REVIEW_2026-11.md](docs/REVIEW_2026-11.md)
 
 ## 定位
 
@@ -36,7 +36,7 @@ viz/           图表
 | 类别 | 数量 | 代表因子 |
 |---|---:|---|
 | `curve` | 4 | `carry_roll_10y`、`curve_slope`、`curve_curvature`、`curve_level` |
-| `macro` | 10 | `macro_pmi_level`、`macro_credit_impulse`、`macro_growth_composite`、`macro_real_yield_10y`、`macro_funding_stress` |
+| `macro` | 14 | `macro_pmi_level`、`macro_credit_impulse`、`macro_growth_composite`、`macro_real_yield_10y`、`macro_funding_stress` |
 | `futures_ts` | 10 | `fut_mom_20`、`fut_mom_60`、`fut_roll_yield`、`fut_trend_strength`、`fut_oi_momentum_20` |
 | `momentum` | 3 | `yield_mom_20d`、`price_mom_20d`、`reversal_5d`（现券，需现券数据） |
 | `liquidity` | 2 | `amihud_20d`、`avg_amount_20d`（现券，需现券数据） |

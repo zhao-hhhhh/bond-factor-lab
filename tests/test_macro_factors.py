@@ -7,13 +7,17 @@ from bondfactor.data.macro import RELEASE_LAG_DAYS, macro_wide
 from bondfactor.evaluation.time_series import evaluate_factor_long
 from bondfactor.factors.context import FactorContext
 from bondfactor.factors.macro import (
+    cpi_state,
     credit_impulse,
+    credit_state,
+    funding_state,
     growth_composite,
     inflation_surprise,
     m1_m2_gap,
     pmi_level,
     pmi_momentum,
     real_yield_10y,
+    three_pillar,
 )
 
 
@@ -39,6 +43,7 @@ def _panel() -> pd.DataFrame:
     m2 = [9.0] * months
     m1 = [4.0 + 0.05 * i for i in range(months)]
     tsf = [15000.0 + 200.0 * i for i in range(months)]
+    loans = [9000.0 + 120.0 * i for i in range(months)]
     iva = [5.0 + 0.05 * i for i in range(months)]
     return pd.concat(
         [
@@ -48,6 +53,7 @@ def _panel() -> pd.DataFrame:
             _monthly_panel("m2_yoy", m2),
             _monthly_panel("m1_yoy", m1),
             _monthly_panel("tsf_increment", tsf),
+            _monthly_panel("tsf_rmb_loan", loans),
             _monthly_panel("iva_yoy", iva),
         ],
         ignore_index=True,
@@ -153,3 +159,45 @@ def test_real_yield_does_not_propagate_stale_curves() -> None:
     last = frame["date"].max()
     expected = 2.5 - ctx.macro.loc[last, "cpi_yoy"]
     assert abs(frame[frame["date"].eq(last)]["value"].iloc[0] - expected) < 1e-9
+
+
+def test_three_pillar_is_weighted_composite() -> None:
+    ctx = _context()
+    ctx.funding = pd.DataFrame(
+        {
+            "date": ctx.macro.index,
+            "gc007": 2.0 + 0.3 * np.sin(np.arange(len(ctx.macro)) / 60.0),
+            "shibor_on": 1.8,
+            "shibor_3m": 2.4,
+        }
+    )
+
+    credit = credit_state(ctx)
+    inflation = cpi_state(ctx)
+    funding = funding_state(ctx)
+    pillar = three_pillar(ctx)
+
+    def series(frame):
+        return frame[frame["asset"].eq("TS")].set_index("date")["value"]
+
+    expected = 0.5 * series(credit) + 0.25 * series(inflation) + 0.25 * series(funding)
+    actual = series(pillar)
+    joined = pd.DataFrame({"actual": actual, "expected": expected}).dropna()
+    assert len(joined) > 100
+    np.testing.assert_allclose(joined["actual"], joined["expected"], atol=1e-12)
+
+
+def test_state_factors_are_bounded() -> None:
+    ctx = _context()
+    ctx.funding = pd.DataFrame(
+        {
+            "date": ctx.macro.index,
+            "gc007": 2.0 + 0.3 * np.sin(np.arange(len(ctx.macro)) / 30.0),
+            "shibor_on": 1.8,
+            "shibor_3m": 2.4,
+        }
+    )
+    for function in (credit_state, cpi_state, funding_state):
+        frame = function(ctx)
+        assert frame["value"].notna().any()
+        assert frame["value"].abs().max() <= 3.0

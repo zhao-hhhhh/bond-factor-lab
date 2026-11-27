@@ -32,6 +32,10 @@ __all__ = [
     "real_yield_10y",
     "real_policy_rate",
     "funding_stress",
+    "credit_state",
+    "cpi_state",
+    "funding_state",
+    "three_pillar",
 ]
 
 #: Trading days in three months, used for daily forward-filled macro series.
@@ -221,6 +225,77 @@ def funding_stress(ctx, **_: object) -> pd.DataFrame:
     return _broadcast(series, ctx, "macro_funding_stress")
 
 
+
+# ---------------------------------------------------------------------------
+# state scores (industry "three pillars": credit / inflation / funding)
+# ---------------------------------------------------------------------------
+
+
+def _stock_yoy(flow: pd.Series, *, window: int = 12) -> pd.Series:
+    """Year-over-year growth of a trailing 12-month flow (stock proxy)."""
+
+    rolling = flow.rolling(window, min_periods=window).sum()
+    return rolling.pct_change(window, fill_method=None) * 100.0
+
+
+def _z(series: pd.Series, *, window: int = 36, min_periods: int = 18) -> pd.Series:
+    return _rolling_z(series, window=window, min_periods=min_periods).clip(-3.0, 3.0)
+
+
+def credit_state(ctx, **_: object) -> pd.DataFrame:
+    """Credit-expansion state, signed so positive = bullish bonds.
+
+    Mirrors the sell-side "credit sets the direction" pillar: social-financing
+    stock growth, M1 growth and medium/long-term loan growth, each z-scored over
+    three years and sign-flipped (credit contraction is bullish duration).
+    """
+
+    tsf = _z(_stock_yoy(_month_end(ctx.macro_series("tsf_increment"))))
+    m1 = _z(_month_end(ctx.macro_series("m1_yoy")))
+    loans = _z(_stock_yoy(_month_end(ctx.macro_series("tsf_rmb_loan"))))
+
+    score = -(tsf + m1 + loans) / 3.0
+    availability = ctx.macro_series("m1_yoy").notna()
+    daily = score.reindex(ctx.macro.index, method="ffill").where(availability)
+    return _broadcast(daily, ctx, "macro_credit_state")
+
+
+def cpi_state(ctx, **_: object) -> pd.DataFrame:
+    """Inflation state, signed so positive = low inflation = bullish bonds."""
+
+    score = -_z(_month_end(ctx.macro_series("cpi_yoy")))
+    daily = _as_daily(score, ctx, "cpi_yoy")
+    return _broadcast(daily, ctx, "macro_cpi_state")
+
+
+def funding_state(ctx, **_: object) -> pd.DataFrame:
+    """Funding state, signed so positive = loose funding = bullish bonds."""
+
+    rate = _preferred_funding(ctx, ("gc007", "fr007"))
+    score = -_rolling_z(rate, window=252, min_periods=126).clip(-3.0, 3.0)
+    return _broadcast(score, ctx, "macro_funding_state")
+
+
+def three_pillar(ctx, **_: object) -> pd.DataFrame:
+    """Credit / inflation / funding composite (50 / 25 / 25).
+
+    Follows the weighting used by sell-side China treasury-futures research:
+    credit sets the direction, inflation sets the room, funding sets the pace.
+    Positive = bullish bonds.
+    """
+
+    def score_of(function) -> pd.Series:
+        frame = function(ctx)
+        return frame[frame["asset"].eq(ctx.products[0])].set_index("date")["value"]
+
+    composite = (
+        0.50 * score_of(credit_state)
+        + 0.25 * score_of(cpi_state)
+        + 0.25 * score_of(funding_state)
+    )
+    return _broadcast(composite.dropna(), ctx, "macro_three_pillar")
+
+
 # ---------------------------------------------------------------------------
 # registration
 # ---------------------------------------------------------------------------
@@ -305,6 +380,42 @@ register(
     priority="P1",
     required_fields=("funding_daily", "macro.cpi_yoy"),
 )(real_policy_rate)
+
+register(
+    name="macro_credit_state",
+    category="macro",
+    description="信用扩张状态分（社融存量同比、M1、中长贷 z 值取负，越高越利多债券）",
+    direction=1,
+    priority="P0",
+    required_fields=("macro.tsf_increment", "macro.m1_yoy", "macro.tsf_rmb_loan"),
+)(credit_state)
+
+register(
+    name="macro_cpi_state",
+    category="macro",
+    description="通胀状态分（CPI 同比三年滚动 z 值取负，越高越利多债券）",
+    direction=1,
+    priority="P0",
+    required_fields=("macro.cpi_yoy",),
+)(cpi_state)
+
+register(
+    name="macro_funding_state",
+    category="macro",
+    description="资金面状态分（7 天资金利率一年滚动 z 值取负，越高越宽松）",
+    direction=1,
+    priority="P0",
+    required_fields=("funding_daily",),
+)(funding_state)
+
+register(
+    name="macro_three_pillar",
+    category="macro",
+    description="信用/通胀/资金三支柱合成（50/25/25），正值看多债券",
+    direction=1,
+    priority="P0",
+    required_fields=("macro.tsf_increment", "macro.m1_yoy", "macro.cpi_yoy", "funding_daily"),
+)(three_pillar)
 
 register(
     name="macro_funding_stress",
