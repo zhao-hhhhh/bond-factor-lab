@@ -68,9 +68,12 @@
 | open/high/low/close | 行情 |
 | volume | 成交量 |
 | open_interest | 持仓量 |
-| turnover | 成交额 |
-| settle/pre_settle | 结算价/前结算价 |
-| source | 数据来源 |
+| turnover | 成交额（Sina 合约档案无此字段，为 NaN） |
+| settle/pre_settle | 结算价/前结算价（Sina 档案的 settle 可能为 0） |
+| source | 数据来源（`akshare.futures_daily` 或 `akshare.futures_zh_daily_sina`） |
+
+> 历史构建推荐用 `fetch_futures_history()`：按季度合约逐个月拉取 Sina 档案（约 0.3 s/合约），
+> 2018 年至今可用；`fetch_futures_daily()` 数据更全但多年窗口非常慢，适合小窗口核对。
 
 ## 4. 收益率曲线 `curves_daily`
 
@@ -87,12 +90,29 @@
 | 字段 | 说明 |
 |---|---|
 | date | 交易日 |
-| fr001/fr007/fr014 | 回购定盘利率（%） |
-| fdr001/fdr007/fdr014 | 银银间回购定盘利率（%） |
-| shibor_on/shibor_3m | Shibor（%） |
+| gc001/gc007/gc014 | 交易所回购收盘利率（%，EastMoney 204001/204007/204014） |
+| fr001/fr007/fr014 | 银行间回购定盘利率（%，2023-11 起可用） |
+| shibor_on/shibor_3m | Shibor 隔夜 / 3M（%） |
+
+> DR007 / FDR007 在免费接口中不可用：`interest_rate_repo_hist_cm` 无论查询区间
+> 都只返回一条 2023-12-06 的陈旧记录。因此实际利率因子默认使用 GC007，
+> 可在 `FactorContext.params["funding_rate"]` 中切换为 `fr007`。
+
+## 6. 宏观 `macro_panel`
+
+| 字段 | 说明 |
+|---|---|
+| indicator | `pmi_mfg` / `pmi_nonmfg` / `cpi_yoy` / `ppi_yoy` / `m1_yoy` / `m2_yoy` / `tsf_increment` / `tsf_rmb_loan` / `iva_yoy` / `gdp_yoy` |
+| period | 参考期：月度 `YYYY-MM`，季度 `YYYY-Qn` |
+| release_date | 首次可见日期（参考期结束 + 保守滞后） |
+| value | 数值（PMI 为指数，其余为 % 或亿元） |
+| unit | `index` / `%` / `亿元` |
 | source | 数据来源 |
 
-## 6. 列映射
+宽表由 `macro_wide(panel, calendar)` 生成：按 `release_date` 做 backward as-of join，
+超过 `max_lag_days`（默认 120 天）未更新则置 NaN。
+
+## 7. 列映射
 
 现券文件的列名不需要改；用 YAML 映射即可：
 
@@ -115,7 +135,7 @@ panel = load_cash_bond_daily("my_file.xlsx", mapping_path="configs/cash_columns.
 
 内置别名覆盖常见中英文列名（见 `src/bondfactor/data/cashbond.py` 的 `DEFAULT_COLUMN_ALIASES`）。
 
-## 7. 校验与质量标记
+## 8. 校验与质量标记
 
 `load_cash_bond_daily` 会：
 

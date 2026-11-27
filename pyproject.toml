@@ -43,6 +43,7 @@ dev = [
     "nbformat",
     "nbclient",
     "ipykernel",
+    "tabulate",
 ]
 
 [tool.setuptools.packages.find]

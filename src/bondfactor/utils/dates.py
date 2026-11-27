@@ -32,6 +32,14 @@ def date_range(start: str | pd.Timestamp, end: str | pd.Timestamp, freq: str = "
     end_ts = pd.Timestamp(end).normalize()
     if start_ts > end_ts:
         raise ValueError("start must be <= end")
+    if freq in {"YS", "Y"}:
+        first_year = pd.Timestamp(year=start_ts.year, month=1, day=1)
+        for period_start in pd.date_range(first_year, end_ts, freq="YS"):
+            chunk_start = max(period_start, start_ts)
+            chunk_end = min(period_start + pd.offsets.YearEnd(0), end_ts)
+            if chunk_start <= chunk_end:
+                yield chunk_start, chunk_end
+        return
     if freq not in {"MS", "M"}:
         yield start_ts, end_ts
         return

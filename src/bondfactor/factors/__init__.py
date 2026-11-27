@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 # Importing the modules registers their FactorSpec entries.
-from . import curve, liquidity, momentum  # noqa: E402,F401
+from . import curve, futures_ts, liquidity, macro, momentum, panel  # noqa: E402,F401
 from .context import FactorContext
 from .registry import FactorSpec, get_factor, list_factors, register
 

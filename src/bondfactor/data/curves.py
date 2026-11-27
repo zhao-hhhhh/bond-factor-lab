@@ -15,6 +15,7 @@ from collections.abc import Iterable
 import pandas as pd
 
 from bondfactor.data.cache import cached_frame
+from bondfactor.utils.compat import with_retries
 from bondfactor.utils.dates import date_range, to_date
 
 __all__ = [
@@ -90,24 +91,31 @@ def fetch_china_yield(
     start: str | pd.Timestamp,
     end: str | pd.Timestamp,
     *,
+    chunk: str = "MS",
     force: bool = False,
 ) -> pd.DataFrame:
     """Fetch daily ChinaBond curves over ``[start, end]``.
 
-    The upstream endpoint is queried month by month; each month is cached
-    separately so incremental refreshes are cheap.
+    The upstream endpoint caps each query (a decade-long window returns
+    nothing, and year-long windows sometimes hang), so requests default to
+    calendar months. Each chunk is cached separately, which keeps incremental
+    refreshes cheap; pass ``chunk="YS"`` to try yearly requests.
     """
 
     frames: list[pd.DataFrame] = []
-    for chunk_start, chunk_end in date_range(start, end, freq="MS"):
+    for chunk_start, chunk_end in date_range(start, end, freq=chunk):
         key = {"start": chunk_start.strftime("%Y-%m-%d"), "end": chunk_end.strftime("%Y-%m-%d")}
 
         def loader(chunk_start=chunk_start, chunk_end=chunk_end) -> pd.DataFrame:
             import akshare as ak
 
-            raw = ak.bond_china_yield(
-                start_date=chunk_start.strftime("%Y%m%d"),
-                end_date=chunk_end.strftime("%Y%m%d"),
+            raw = with_retries(
+                lambda: ak.bond_china_yield(
+                    start_date=chunk_start.strftime("%Y%m%d"),
+                    end_date=chunk_end.strftime("%Y%m%d"),
+                ),
+                attempts=4,
+                base_delay=2.0,
             )
             return _normalize(raw)
 

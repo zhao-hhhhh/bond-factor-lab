@@ -1,8 +1,22 @@
-"""Funding data: repo fixing rates (FR/FDR) and Shibor.
+"""Funding data: exchange repo, interbank fixings and Shibor.
 
-- ``ak.repo_rate_hist``: FR001/FR007/FR014 and FDR001/FDR007/FDR014, daily.
-  The upstream endpoint limits each query to one month; we chunk monthly.
-- ``ak.rate_interbank``: Shibor (overnight / 3M), daily since 2006.
+Available free sources (checked against akshare 1.20.70)
+--------------------------------------------------------
+- ``ak.bond_repo_hist_em(symbol="204007")``: exchange repo daily history
+  (GC001/GC007/GC014) back to the mid-2000s. This is the only long history
+  available without a paid feed.
+- ``ak.interest_rate_repo_query_cm(symbol="回购定盘利率")``: FR001/FR007/FR014
+  daily fixings, but only from late 2023 in the current upstream payload.
+- ``ak.interest_rate_interbank_em``: Shibor, back to 2006.
+
+DR007 / FDR007 (the interbank depository-institution repo rate) is **not**
+available from these endpoints. ``interest_rate_repo_hist_cm`` still exists but
+returns a single stale row regardless of the requested window, so it is not
+used. Factors therefore use FR007 when present and fall back to GC007.
+
+Schema
+------
+``date, gc001, gc007, gc014, fr001, fr007, fr014, shibor_on, shibor_3m``
 """
 
 from __future__ import annotations
@@ -10,11 +24,14 @@ from __future__ import annotations
 import pandas as pd
 
 from bondfactor.data.cache import cached_frame
-from bondfactor.utils.compat import resolve_attr
-from bondfactor.utils.dates import date_range, to_date
+from bondfactor.utils.compat import resolve_attr, with_retries
+from bondfactor.utils.dates import to_date
 
 __all__ = [
     "FUNDING_COLUMNS",
+    "EXCHANGE_REPO_SYMBOLS",
+    "fetch_exchange_repo",
+    "fetch_fr_fixings",
     "fetch_repo_rates",
     "fetch_shibor",
     "build_funding_panel",
@@ -22,57 +39,93 @@ __all__ = [
 
 FUNDING_COLUMNS = [
     "date",
+    "gc001",
+    "gc007",
+    "gc014",
     "fr001",
     "fr007",
     "fr014",
-    "fdr001",
-    "fdr007",
-    "fdr014",
     "shibor_on",
     "shibor_3m",
 ]
 
-_REPO_COLUMNS = ["fr001", "fr007", "fr014", "fdr001", "fdr007", "fdr014"]
+#: EastMoney exchange-repo codes -> canonical column names.
+EXCHANGE_REPO_SYMBOLS = {"204001": "gc001", "204007": "gc007", "204014": "gc014"}
+
+_FR_COLUMNS = ["fr001", "fr007", "fr014"]
+
+
+def fetch_exchange_repo(*, force: bool = False) -> pd.DataFrame:
+    """Exchange repo closing rates (GC001/GC007/GC014) from EastMoney."""
+
+    frames = []
+    for symbol, column in EXCHANGE_REPO_SYMBOLS.items():
+        def loader(symbol=symbol, column=column) -> pd.DataFrame:
+            import akshare as ak
+
+            raw = with_retries(lambda: ak.bond_repo_hist_em(symbol=symbol), attempts=3, base_delay=2.0)
+            if raw is None or raw.empty:
+                return pd.DataFrame(columns=["date", column])
+            frame = raw.rename(columns={"日期": "date", "收盘": column})
+            if "date" not in frame.columns or column not in frame.columns:
+                raise ValueError(f"unexpected bond_repo_hist_em schema for {symbol}")
+            frame = frame[["date", column]].copy()
+            frame["date"] = to_date(frame["date"])
+            frame[column] = pd.to_numeric(frame[column], errors="coerce")
+            return frame.dropna(subset=["date", column]).sort_values("date").reset_index(drop=True)
+
+        frames.append(cached_frame("exchange_repo", {"symbol": symbol}, loader, force=force, ttl_days=1))
+
+    panel = frames[0]
+    for frame in frames[1:]:
+        panel = panel.merge(frame, on="date", how="outer")
+    return panel.sort_values("date").reset_index(drop=True)
+
+
+def fetch_fr_fixings(*, force: bool = False) -> pd.DataFrame:
+    """Interbank repo fixings FR001/FR007/FR014 (history starts late 2023)."""
+
+    def loader() -> pd.DataFrame:
+        import akshare as ak
+
+        raw = with_retries(
+            lambda: ak.interest_rate_repo_query_cm(symbol="回购定盘利率"),
+            attempts=3,
+            base_delay=2.0,
+        )
+        if raw is None or raw.empty:
+            return pd.DataFrame(columns=["date", *_FR_COLUMNS])
+        frame = raw.rename(columns={column: column.lower() for column in raw.columns}).copy()
+        frame["date"] = to_date(frame["date"])
+        for column in _FR_COLUMNS:
+            frame[column] = pd.to_numeric(frame.get(column), errors="coerce")
+        return frame[["date", *_FR_COLUMNS]].dropna(subset=["date"]).sort_values("date").reset_index(drop=True)
+
+    return cached_frame("fr_fixings", "all", loader, force=force, ttl_days=1)
 
 
 def fetch_repo_rates(
-    start: str | pd.Timestamp,
-    end: str | pd.Timestamp,
+    start: str | pd.Timestamp | None = None,
+    end: str | pd.Timestamp | None = None,
     *,
     force: bool = False,
 ) -> pd.DataFrame:
-    """Fetch daily repo fixing rates over ``[start, end]``."""
+    """Merge exchange repo and FR fixings, optionally filtered to a window.
 
-    frames: list[pd.DataFrame] = []
-    for chunk_start, chunk_end in date_range(start, end, freq="MS"):
-        key = {"start": chunk_start.strftime("%Y-%m-%d"), "end": chunk_end.strftime("%Y-%m-%d")}
+    Kept as the previous public entry point so callers do not need to know which
+    upstream endpoint happens to work.
+    """
 
-        def loader(chunk_start=chunk_start, chunk_end=chunk_end) -> pd.DataFrame:
-            import akshare as ak
+    exchange = fetch_exchange_repo(force=force)
+    fixings = fetch_fr_fixings(force=force)
+    panel = exchange.merge(fixings, on="date", how="outer").sort_values("date")
 
-            # akshare renamed repo_rate_hist -> interest_rate_repo_hist_cm.
-            fetch = resolve_attr(ak, "interest_rate_repo_hist_cm", "repo_rate_hist")
-            raw = fetch(
-                start_date=chunk_start.strftime("%Y-%m-%d"),
-                end_date=chunk_end.strftime("%Y-%m-%d"),
-            )
-            df = raw.rename(columns={column: column.lower() for column in raw.columns})
-            df["date"] = to_date(df["date"])
-            for column in _REPO_COLUMNS:
-                if column in df.columns:
-                    df[column] = pd.to_numeric(df[column], errors="coerce")
-            df = df.dropna(subset=["date"]).sort_values("date")
-            return df
-
-        frames.append(cached_frame("repo_rates", key, loader, force=force))
-
-    if not frames:
-        return pd.DataFrame(columns=["date", *_REPO_COLUMNS])
-
-    result = pd.concat(frames, ignore_index=True)
-    result = result.drop_duplicates(subset=["date"], keep="last")
-    keep = ["date", *[column for column in _REPO_COLUMNS if column in result.columns]]
-    return result[keep].sort_values("date").reset_index(drop=True)
+    if start is not None:
+        panel = panel[panel["date"] >= pd.Timestamp(start)]
+    if end is not None:
+        panel = panel[panel["date"] <= pd.Timestamp(end)]
+    keep = [column for column in ["date", *EXCHANGE_REPO_SYMBOLS.values(), *_FR_COLUMNS] if column in panel.columns]
+    return panel[keep].reset_index(drop=True)
 
 
 def fetch_shibor(
@@ -87,10 +140,14 @@ def fetch_shibor(
 
         # akshare renamed rate_interbank -> interest_rate_interbank_em.
         fetch = resolve_attr(ak, "interest_rate_interbank_em", "rate_interbank")
-        raw = fetch(
-            market="上海银行同业拆借市场",
-            symbol="Shibor人民币",
-            indicator=indicator,
+        raw = with_retries(
+            lambda: fetch(
+                market="上海银行同业拆借市场",
+                symbol="Shibor人民币",
+                indicator=indicator,
+            ),
+            attempts=3,
+            base_delay=2.0,
         )
         df = raw.rename(columns={"报告日": "date", "利率": "value"})
         df["date"] = to_date(df["date"])
@@ -107,10 +164,9 @@ def build_funding_panel(
     *,
     force: bool = False,
 ) -> pd.DataFrame:
-    """Merge repo fixings and Shibor into the canonical funding panel."""
+    """Merge repo rates and Shibor into the canonical funding panel."""
 
-    repo = fetch_repo_rates(start, end, force=force)
-    panel = repo.copy()
+    panel = fetch_repo_rates(force=force)
 
     for indicator, column in (("隔夜", "shibor_on"), ("3月", "shibor_3m")):
         shibor = fetch_shibor(indicator, force=force)

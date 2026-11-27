@@ -22,12 +22,20 @@ from bondfactor.utils.types import FUTURES_PRODUCTS
 
 __all__ = [
     "FUTURES_COLUMNS",
+    "CONTRACT_MONTHS",
+    "contract_code",
+    "enumerate_contracts",
+    "fetch_contract_history",
     "fetch_futures_daily",
+    "fetch_futures_history",
     "fetch_main_continuous",
     "main_contract_map",
     "build_continuous",
     "normalize_futures_daily",
 ]
+
+#: CFFEX lists treasury-futures contracts for the quarterly delivery months.
+CONTRACT_MONTHS = (3, 6, 9, 12)
 
 FUTURES_COLUMNS = [
     "date",
@@ -256,3 +264,105 @@ def build_continuous(daily: pd.DataFrame, product: str) -> pd.DataFrame:
         )
 
     return pd.DataFrame(rows).sort_values("date").reset_index(drop=True)
+
+
+def contract_code(product: str, year: int, month: int) -> str:
+    """CFFEX contract code, e.g. ``("T", 2025, 12) -> "T2512"``."""
+
+    if month not in CONTRACT_MONTHS:
+        raise ValueError(f"trading-futures delivery month must be one of {CONTRACT_MONTHS}")
+    return f"{product.upper()}{year % 100:02d}{month:02d}"
+
+
+def enumerate_contracts(
+    start_year: int,
+    end_year: int,
+    products: Iterable[str] | None = None,
+) -> list[str]:
+    """All quarterly contract codes in ``[start_year, end_year]``."""
+
+    codes: list[str] = []
+    for product in tuple(products or FUTURES_PRODUCTS):
+        for year in range(start_year, end_year + 1):
+            for month in CONTRACT_MONTHS:
+                codes.append(contract_code(product, year, month))
+    return codes
+
+
+def _empty_history() -> pd.DataFrame:
+    return pd.DataFrame(columns=FUTURES_COLUMNS)
+
+
+def fetch_contract_history(contract: str, *, force: bool = False) -> pd.DataFrame:
+    """Daily history for a single contract from Sina.
+
+    Missing contracts (not yet listed, or delisted before Sina's archive) return
+    an empty frame, and the empty result is cached so repeated builds stay fast.
+    """
+
+    contract = contract.upper()
+
+    def loader() -> pd.DataFrame:
+        import akshare as ak
+
+        try:
+            raw = ak.futures_zh_daily_sina(symbol=contract)
+        except (KeyError, ValueError, TypeError):
+            return _empty_history()
+        if raw is None or raw.empty:
+            return _empty_history()
+
+        df = raw.rename(
+            columns={
+                "date": "date",
+                "open": "open",
+                "high": "high",
+                "low": "low",
+                "close": "close",
+                "volume": "volume",
+                "hold": "open_interest",
+                "settle": "settle",
+            }
+        ).copy()
+        df["date"] = to_date(df["date"])
+        for column in ("open", "high", "low", "close", "volume", "open_interest", "settle"):
+            if column in df.columns:
+                df[column] = pd.to_numeric(df[column], errors="coerce")
+            else:
+                df[column] = pd.NA
+        df["contract"] = contract
+        df["product"] = contract.rstrip("0123456789")
+        df["turnover"] = pd.NA
+        df["pre_settle"] = pd.NA
+        df["source"] = "akshare.futures_zh_daily_sina"
+        df = df.dropna(subset=["date", "close"])
+        return df[FUTURES_COLUMNS].sort_values("date").reset_index(drop=True)
+
+    return cached_frame("sina_contract", {"contract": contract}, loader, force=force, ttl_days=1)
+
+
+def fetch_futures_history(
+    start_year: int = 2016,
+    end_year: int | None = None,
+    *,
+    products: Iterable[str] | None = None,
+    force: bool = False,
+) -> pd.DataFrame:
+    """Assemble a contract-level daily panel for TS/TF/T/TL from Sina.
+
+    ``akshare.futures_daily`` (CFFEX) is very slow for multi-year windows, so the
+    historical build enumerates quarterly contracts and fetches each one. One
+    request per contract (~0.3 s), all cached.
+    """
+
+    end_year = end_year or pd.Timestamp.today().year + 1
+    frames = [
+        fetch_contract_history(code, force=force)
+        for code in enumerate_contracts(start_year, end_year, products)
+    ]
+    usable = [frame for frame in frames if not frame.empty]
+    if not usable:
+        return _empty_history()
+    result = pd.concat(usable, ignore_index=True)
+    result = result.drop_duplicates(subset=["date", "contract"], keep="last")
+    return result.sort_values(["product", "date", "contract"]).reset_index(drop=True)

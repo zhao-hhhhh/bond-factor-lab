@@ -34,3 +34,6 @@ data/processed/
 
 # Logs
 *.log
+
+# generated factor reports
+reports/

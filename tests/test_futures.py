@@ -1,8 +1,15 @@
 from __future__ import annotations
 
 import pandas as pd
+import pytest
 
-from bondfactor.data.futures import build_continuous, main_contract_map, normalize_futures_daily
+from bondfactor.data.futures import (
+    build_continuous,
+    contract_code,
+    enumerate_contracts,
+    main_contract_map,
+    normalize_futures_daily,
+)
 
 
 def _raw_frame() -> pd.DataFrame:
@@ -72,3 +79,16 @@ def test_build_continuous_on_sample(futures_daily: pd.DataFrame) -> None:
     continuous = build_continuous(futures_daily, "T")
     assert not continuous.empty
     assert continuous["roll_flag"].any()
+
+
+def test_contract_code_and_enumeration() -> None:
+    assert contract_code("T", 2025, 12) == "T2512"
+    assert contract_code("TL", 2026, 3) == "TL2603"
+    with pytest.raises(ValueError):
+        contract_code("T", 2025, 4)
+
+    codes = enumerate_contracts(2024, 2025, products=["T", "TL"])
+    assert len(codes) == 16
+    assert "T2403" in codes
+    assert "TL2509" in codes
+    assert len(set(codes)) == len(codes)

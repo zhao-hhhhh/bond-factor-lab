@@ -12,7 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-__all__ = ["deflated_sharpe", "benjamini_hochberg"]
+__all__ = ["deflated_sharpe", "benjamini_hochberg", "benjamini_hochberg_qvalues"]
 
 
 def deflated_sharpe(returns: np.ndarray | pd.DataFrame, **kwargs: Any) -> Any:
@@ -42,3 +42,22 @@ def benjamini_hochberg(p_values: pd.Series, *, alpha: float = 0.05) -> pd.DataFr
         },
         index=values.index,
     )
+
+
+def benjamini_hochberg_qvalues(p_values: pd.Series, *, alpha: float = 0.05) -> pd.Series:
+    """BH adjusted p-values (q-values), aligned to the input index.
+
+    ``q_i = min_{j >= i} (p_j · m / j)`` on the sorted p-values. Reject when
+    ``q <= alpha``; this is equivalent to :func:`benjamini_hochberg` but keeps
+    the caller's row alignment.
+    """
+
+    values = pd.to_numeric(p_values, errors="coerce")
+    valid = values.dropna().sort_values()
+    m = len(valid)
+    if m == 0:
+        return pd.Series(dtype="float64", index=p_values.index)
+    ranks = np.arange(1, m + 1)
+    adjusted = valid.to_numpy() * m / ranks
+    adjusted = np.minimum.accumulate(adjusted[::-1])[::-1]
+    return pd.Series(np.clip(adjusted, 0.0, 1.0), index=valid.index).reindex(p_values.index)

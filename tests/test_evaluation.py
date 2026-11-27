@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from bondfactor.evaluation.cross_section import build_price_panel, evaluate_cross_section
-from bondfactor.evaluation.multiple_testing import benjamini_hochberg
+from bondfactor.evaluation.multiple_testing import benjamini_hochberg, benjamini_hochberg_qvalues
 from bondfactor.evaluation.time_series import (
     hit_rate,
     newey_west_tstat,
@@ -80,3 +80,17 @@ def test_evaluate_cross_section_detects_signal() -> None:
     )
     assert result.ic["1D"] > 0.1
     assert result.ic_t_stat["1D"] > 2
+
+
+def test_benjamini_hochberg_qvalues_are_monotone_and_aligned() -> None:
+    p_values = pd.Series([0.01, 0.04, 0.03, 0.20], index=["a", "b", "c", "d"])
+    q_values = benjamini_hochberg_qvalues(p_values)
+
+    assert list(q_values.index) == list(p_values.index)
+    assert (q_values >= p_values).all()
+    assert (q_values <= 1.0).all()
+    # The smallest p-value is the strongest signal and must survive at alpha=0.1.
+    assert q_values.loc["a"] <= 0.10
+
+    table = benjamini_hochberg(p_values, alpha=0.10)
+    assert set(table.index[table["reject"]]) == set(q_values.index[q_values <= 0.10])

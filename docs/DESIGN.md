@@ -2,7 +2,7 @@
 
 > 版本：v0.1（草案） · 日期：2026-11-27 · 状态：已评审，实施中
 >
-> 实施状态：M0 数据层完成；M1 债券/合约工具核心完成；M2 已接入曲线、Carry/Roll-down、动量、流动性因子；基差/IRR 与现券因子待做。
+> 实施状态：M0 数据层完成；M1 债券/合约工具核心完成；M2 已接入曲线、Carry/Roll-down、动量、流动性、**宏观基本面**与**期货时间序列**因子（共 29 个）；基差/IRR 与现券截面因子待现券数据到位后接入。
 >
 > 目标：把“债券因子研究”做成一个**可复现、可扩展、有测试**的中国债券多因子研究平台，而不是一次性 notebook 合集。
 
@@ -114,11 +114,14 @@
 
 | 数据 | 接口 | 说明 |
 |---|---|---|
-| 中债收益率曲线 | `ak.bond_china_yield(start_date, end_date)` | 目前可取：国债、AAA 中短票、AAA 商业银行普通债；期限 3M/6M/1Y/3Y/5Y/7Y/10Y/30Y |
-| 回购定盘利率 | `ak.repo_rate_hist(start_date, end_date)` | FR001/FR007/FR014、FDR001/FDR007/FDR014；单次查询不超过 1 个月 |
-| Shibor | `ak.rate_interbank(market="上海银行同业拆借市场", symbol="Shibor人民币", indicator="3月")` | 2006 年至今 |
+| 中债收益率曲线 | `ak.bond_china_yield(start_date, end_date)` | 目前可取：国债、AAA 中短票、AAA 商业银行普通债；期限 3M/6M/1Y/3Y/5Y/7Y/10Y/30Y。**单次查询窗口过长会返回空**，按年切分（2017 年至今约 10 次请求） |
+| 回购定盘利率 | `ak.interest_rate_repo_query_cm(symbol="回购定盘利率")` | FR001/FR007/FR014，2017 起；`interest_rate_repo_hist_cm` 已失效（只返回单条陈旧记录） |
+| 交易所回购 | `ak.bond_repo_hist_em(symbol="204007")` | GC001/GC007/GC014 全历史，作为资金面长样本代理 |
+| Shibor | `ak.interest_rate_interbank_em(market="上海银行同业拆借市场", symbol="Shibor人民币", indicator="3月")`（旧名 `rate_interbank`） | 2006 年至今 |
+| 国债期货（历史） | `ak.futures_zh_daily_sina(symbol="T2403")` | 按季度合约逐个拉取，约 0.3 s/合约，2018 年至今可用 |
+| 国债期货（日频全市场） | `ak.futures_daily(start_date, end_date, market="CFFEX")` | 数据完整但多年窗口极慢，仅用于小窗口校验 |
 | 中债综合指数 | `ak.bond_composite_index_cbond()` | 2002 年至今，可作为基准或市场状态变量 |
-| 宏观 | `macro_china_pmi_yearly`、`macro_china_cpi_monthly`、`macro_china_money_supply` 等 | 月度；按发布日滞后对齐 |
+| 宏观 | `macro_china_pmi`、`macro_china_cpi`、`macro_china_ppi`、`macro_china_money_supply_sina`、`macro_china_social_financing`、`macro_china_industrial_value_added`、`macro_china_gdp` | 月度/季度；按参考期 + 保守发布滞后对齐 |
 
 > 中债曲线接口目前不提供国开曲线；如果用户现券数据覆盖国开债，可在数据层用现券估值自行构建国开曲线，或后续接入其他公开源。
 
@@ -178,7 +181,12 @@
 
 #### `macro_monthly`
 
-`indicator, period, release_date, value, source`
+`indicator, period, release_date, value, unit, source`
+
+- `indicator`：`pmi_mfg`、`pmi_nonmfg`、`cpi_yoy`、`ppi_yoy`、`m1_yoy`、`m2_yoy`、`tsf_increment`、`tsf_rmb_loan`、`iva_yoy`、`gdp_yoy`。
+- `period`：月度 `YYYY-MM`，季度 `YYYY-Qn`。
+- `release_date`：参考期结束 + 保守滞后（PMI 0 天、CPI/PPI 9 天、M1/M2 与社融 15 天、工业增加值 16 天、GDP 18 天）。
+- **vintage 限制**：akshare 只提供最新修订值，不是实时发布值；本项目的宏观因子是“修订后口径 + 点位对齐”，报告中必须注明。
 
 ### 3.6 时点、缺失与幸存者偏差
 
@@ -500,7 +508,16 @@ def evaluate_cross_section(
 | F39 | 跨品种价差 | T−TF、T−TL、2TF−T | 期货 | 曲线交易 |
 | F40 | 展期收益率 | 远月/近月年化 | 期货 | +1 |
 
-**首版只实现 P0（F01–F03、F07–F10、F14–F15、F18–F19、F23–F24、F27、F31–F32），P1/P2 留接口。**
+**实施进度（2026-11-27）**
+
+- 已实现：F07–F11（曲线水平/斜率/曲度/carry/roll-down）、F14–F16 的期货版本、
+  F26（期货活跃度）、F33–F35（资金面，见 `macro_real_policy_rate`、`macro_funding_stress`）、
+  F37 的近似版本（无一致预期数据，用滚动 z 值代替 surprise）、F40（展期收益率）。
+- 已实现但属于新增：宏观增长/通胀/信用脉冲类因子（PMI、CPI、PPI、M1/M2、社融、工业增加值），
+  见 `docs/FACTORS.md`。
+- 待现券数据：F01–F06（基差/IRR/CTD）、F18–F25（估值偏离、信用利差、新老券、流动性）、
+  F27–F32（久期/凸性/规模等中性化变量）。计算内核已在 `instruments/conversion.py` 与
+  `instruments/ctd.py` 就位。
 
 ---
 
